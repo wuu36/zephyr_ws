@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"name": "zephyr_ws",
+			"path": "."
+		}
+	],
+	"settings": {
+		"terminal.integrated.stickyScroll.enabled": false
+	}
+}

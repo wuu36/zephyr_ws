@@ -1,0 +1,6 @@
+board:
+  name: s32k144_evb
+  full_name: S32K144EVB-Q100
+  vendor: nxp
+  socs:
+    - name: s32k144

@@ -1,0 +1,30 @@
+manifest:
+  remotes:
+    - name: zephyrproject
+      url-base: https://github.com/zephyrproject-rtos
+  projects:
+    - name: zephyr
+      repo-path: zephyr
+      remote: zephyrproject
+      import:
+        path-prefix: deps
+        name-allowlist:
+          - cmsis_6
+          - percepio
+          - picolibc
+          - mcuboot
+          - trusted-firmware-m
+          - segger
+          - mbedtls
+          - tf-psa-crypto
+      revision: v4.5.0
+    - name: hal_nxp
+      remote: zephyrproject
+      revision: 0acf4f3b90633072cb5f8c628b57006360c8f8be
+      path: deps/modules/hal/nxp
+      groups:
+        - hal
+      # Local fork with S32K144 support (commit based on a8b437ef366ff9a6f9bee3377dc189c4d2623f5b).
+      # Canonical copy kept in modules/hal_nxp; if west update is needed, re-sync from there.
+  self:
+    path: manifest

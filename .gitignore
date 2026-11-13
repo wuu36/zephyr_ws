@@ -1,0 +1,15 @@
+# west workspace
+/.west/
+/deps/
+
+# build outputs
+**/build/
+**/build-*/
+
+# local tools/caches
+*.pyc
+__pycache__/
+.DS_Store
+
+# nested module repositories (managed separately)
+/modules/hal_nxp/

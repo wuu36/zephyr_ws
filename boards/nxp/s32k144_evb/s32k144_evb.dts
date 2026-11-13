@@ -1,0 +1,79 @@
+/*
+ * Copyright 2026 NXP
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/dts-v1/;
+#include <zephyr/dt-bindings/gpio/gpio.h>
+#include <arm/nxp/s32/nxp_s32k144.dtsi>
+#include "s32k144_evb-pinctrl.dtsi"
+
+/ {
+	model = "NXP S32K144EVB-Q100";
+	compatible = "nxp,s32k144_evb";
+
+	chosen {
+		zephyr,sram = &sram_l;
+		zephyr,flash = &flash0;
+		zephyr,console = &lpuart1;
+		zephyr,shell-uart = &lpuart1;
+		zephyr,uart-pipe = &lpuart1;
+	};
+
+	aliases {
+		led0 = &led_red;
+		led1 = &led_green;
+		led2 = &led_blue;
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led_red: led_0 {
+			gpios = <&gpiod 15 GPIO_ACTIVE_LOW>;
+			label = "RGB_RED";
+		};
+
+		led_green: led_1 {
+			gpios = <&gpiod 16 GPIO_ACTIVE_LOW>;
+			label = "RGB_GREEN";
+		};
+
+		led_blue: led_2 {
+			gpios = <&gpiod 0 GPIO_ACTIVE_LOW>;
+			label = "RGB_BLUE";
+		};
+	};
+};
+
+&cpu0 {
+	clock-frequency = <DT_FREQ_M(80)>;
+};
+
+&gpioa {
+	status = "okay";
+};
+
+&gpiob {
+	status = "okay";
+};
+
+&gpioc {
+	status = "okay";
+};
+
+&gpiod {
+	status = "okay";
+};
+
+&gpioe {
+	status = "okay";
+};
+
+&lpuart1 {
+	pinctrl-0 = <&lpuart1_default>;
+	pinctrl-names = "default";
+	current-speed = <115200>;
+	status = "okay";
+};

@@ -1,0 +1,23 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: s32k144_evb
+name: NXP S32K144EVB-Q100
+vendor: nxp
+type: mcu
+arch: arm
+ram: 60
+flash: 512
+toolchain:
+  - zephyr
+supported:
+  - mpu
+  - gpio
+  - uart
+  - pinctrl
+  - spi
+  - pwm
+  - can
+  - watchdog
+  - counter
+  - adc

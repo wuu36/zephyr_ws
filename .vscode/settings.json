@@ -1,0 +1,38 @@
+{
+  "cmake.enableAutomaticKitScan": false,
+  "zephyr-workbench.westWorkspace.applications": [
+    {
+      "build.configurations": [
+        {
+          "name": "primary",
+          "board": "s32k148_evb",
+          "active": "true"
+        }
+      ],
+      "toolchain": "zephyr",
+      "sdk": "${workspaceFolder}/../zephyr-sdk-1.0.1",
+      "intellisense.provider": "cpptools",
+      "path": "applications/hello_world"
+    },
+    {
+      "build.configurations": [
+        {
+          "name": "primary",
+          "board": "s32k144_evb",
+          "active": "true"
+        }
+      ],
+      "toolchain": "zephyr",
+      "sdk": "${workspaceFolder}/../zephyr-sdk-1.0.1",
+      "intellisense.provider": "cpptools",
+      "path": "applications/s32k144_blinky"
+    }
+  ],
+  "zephyr-workbench.env.BOARD_ROOT": [
+    "${workspaceFolder}"
+  ],
+  "zephyr-workbench.env.DTS_ROOT": [
+    "${workspaceFolder}"
+  ],
+  "zephyr-workbench.westWorkspace.selectedApplication": "applications/s32k144_blinky"
+}
