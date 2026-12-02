@@ -1,0 +1,24 @@
+/*
+ * Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * LPIT0 node for S32K144 EVB, based on the S32DS "HelloClocks" demo.
+ * LPIT0 base 0x40037000, channel 0 IRQ = 48 (S32K144.h).
+ * clocks = <&clock 72> is LPIT0_CLK -> SPLLDIV2 (demo's PCC PCS=6).
+ *
+ * NOTE: no nxp,lpit-channel child node is declared on purpose. Zephyr's
+ * counter_mcux_lpit driver uses a newer LPIT register layout (CHANNEL[]) that
+ * does not match the S32K1 HAL header (TMR[]), so it cannot be used here.
+ * This application drives LPIT0 directly from the dts-provided resources.
+ */
+
+&{/soc} {
+	lpit0: lpit@40037000 {
+		compatible = "nxp,lpit";
+		reg = <0x40037000 0x1000>;
+		interrupts = <48 0>;
+		clocks = <&clock 72>;
+		max-load-value = <0xFFFFFFFF>;
+		status = "okay";
+	};
+};

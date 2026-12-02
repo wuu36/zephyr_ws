@@ -9,8 +9,11 @@ zephyr_ws/
 ├── applications/
 │   ├── hello_world/          # Zephyr 官方 hello_world 示例
 │   │   └── build.ps1         # 该示例的本地编译/烧录脚本
-│   └── s32k144_blinky/       # S32K144 LED 闪烁示例
-│       └── build.ps1
+│   ├── s32k144_blinky/       # S32K144 LED 闪烁示例
+│   │   └── build.ps1
+│   └── hello_clocks/         # NXP S32DS "HelloClocks" demo 的 Zephyr 移植（LPIT 1s 定时）
+│       ├── build.ps1
+│       └── boards/s32k144_evb.overlay  # LPIT0 设备树节点
 ├── boards/                   # 本地板级支持（如 nxp/s32k144_evb）
 ├── patches/
 │   └── hal_nxp-s32k1-clock-divider-fix.patch  # NXP S32K1 HAL 时钟分频表修复
