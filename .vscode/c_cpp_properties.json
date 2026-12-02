@@ -3,9 +3,19 @@
     {
       "name": "Zephyr Workbench",
       "compileCommands": [
-        "${workspaceFolder}/applications/s32k144_blinky/build/primary/compile_commands.json"
+        "${workspaceFolder}/build/hello_clocks/compile_commands.json",
+        "${workspaceFolder}/build/s32k144_blinky/compile_commands.json"
       ],
-      "compilerPath": "${workspaceFolder}/../zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc.exe"
+      "compilerPath": "${workspaceFolder}/../zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc.exe",
+      "includePath": [
+        "${workspaceFolder}/deps/zephyr/include",
+        "${workspaceFolder}/deps/zephyr/kernel/include",
+        "${workspaceFolder}/deps/zephyr/arch/arm/include",
+        "${workspaceFolder}/build/*/zephyr/include/generated",
+        "${workspaceFolder}/deps/modules/hal/nxp/s32/drivers/s32k1/BaseNXP/header",
+        "${workspaceFolder}/deps/modules/hal/nxp/s32/soc/s32k144/include",
+        "${workspaceFolder}/deps/modules/hal/nxp/s32/mcux/devices/S32K144"
+      ]
     }
   ],
   "version": 4
