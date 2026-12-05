@@ -1,0 +1,81 @@
+# Copyright 2026 NXP
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  NXP S32K1 Low Power Periodic Interrupt Timer (LPIT) used as a periodic
+  wake-up source.
+
+  The S32K1 LPIT uses the TMR[] register layout, which is not compatible
+  with the CHANNEL[] layout expected by Zephyr's counter_mcux_lpit driver.
+  This binding therefore describes the hardware resources and the low-power
+  clock configuration, while the application drives the timer directly.
+
+compatible: "nxp,s32k1-lpit"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  clocks:
+    required: true
+
+  period-us:
+    type: int
+    default: 1000000
+    description: Timer period in microseconds.
+
+  nxp,pcc-index:
+    type: int
+    required: true
+    description: Index of this LPIT instance in PCC->PCCn[].
+
+  nxp,clock-source:
+    type: string
+    enum:
+      - "sosc"
+      - "sirc"
+      - "firc"
+      - "spll"
+    default: "sirc"
+    description: PCC PCS clock source feeding the LPIT.
+
+  nxp,clock-divider:
+    type: int
+    default: 1
+    description: |
+      Divider applied to the selected clock source. Must be a power of two
+      from 1 to 64, matching the SCG DIV2 hardware encoding.
+
+  nxp,source-frequency:
+    type: int
+    required: true
+    description: |
+      Frequency of the selected oscillator in Hz, before nxp,clock-divider
+      is applied.
+
+  nxp,keep-clock-in-stop:
+    type: boolean
+    description: |
+      Keep the selected clock source running in STOP/VLP modes. Only
+      supported when nxp,clock-source is "sirc".
+
+  nxp,sleep-mode:
+    type: string
+    enum:
+      - "wait"
+      - "stop1"
+    default: "stop1"
+    description: Low-power mode entered between timer interrupts.
+
+  enable-run-in-debug:
+    type: boolean
+    description: Keep the LPIT running when the core is halted by the debugger.
+
+  enable-run-in-doze:
+    type: boolean
+    description: Keep the LPIT running in doze/WAIT mode.

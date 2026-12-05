@@ -1,0 +1,30 @@
+/*
+ * Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * EWM node for S32K144 EVB, based on the S32DS "S32K144_Project_EWM" demo.
+ * EWM base 0x40061000, IRQ 22 (WDOG_EWM_IRQn), clock gate 59 (EWM0_CLK).
+ *
+ * Do NOT add a clk-sel property: the S32K1 EWM has no CLKCTRL register and
+ * the generic nxp,ewm driver only touches CLKCTRL when clk-sel is present.
+ */
+
+&{/soc} {
+	ewm0: ewm@40061000 {
+		compatible = "nxp,ewm";
+		reg = <0x40061000 0x1000>;
+		interrupts = <22 0>;
+		clocks = <&clock 59>;
+		clk-divider = <127>;
+		status = "okay";
+	};
+};
+
+/*
+ * WDOG32 and EWM share IRQ 22. Only the EWM driver may own the vector in
+ * this application, so the wdog node must not be instantiated.
+ * CONFIG_WDOG_INIT (SoC default) still disables the WDOG hardware at boot.
+ */
+&wdog {
+	status = "disabled";
+};

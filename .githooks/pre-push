@@ -1,0 +1,20 @@
+#!/bin/sh
+# Block direct pushes to the protected branches. Enable with:
+#   git config core.hooksPath .githooks
+#
+# The remote ref and SHA are read from stdin, one line per ref being pushed.
+
+protected="refs/heads/main refs/heads/master"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+	[ -z "$remote_ref" ] && continue
+	for ref in $protected; do
+		if [ "$remote_ref" = "$ref" ]; then
+			echo "ERROR: direct pushes to $remote_ref are disabled." >&2
+			echo "Push a feature branch and open a pull request instead." >&2
+			exit 1
+		fi
+	done
+done
+
+exit 0

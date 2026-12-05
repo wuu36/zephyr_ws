@@ -11,12 +11,19 @@ zephyr_ws/
 │   │   └── build.ps1         # 该示例的本地编译/烧录脚本
 │   ├── s32k144_blinky/       # S32K144 LED 闪烁示例
 │   │   └── build.ps1
-│   └── hello_clocks/         # NXP S32DS "HelloClocks" demo 的 Zephyr 移植（LPIT 1s 定时）
+│   ├── hello_clocks/         # NXP S32DS "HelloClocks" demo 的 Zephyr 移植
+│   │                          #   LPIT 1s 定时，SIRC + STOP1 睡眠
+│   │   ├── build.ps1
+│   │   └── boards/s32k144_evb.overlay  # 启用 LPIT0，选择 SIRC/STOP1
+│   └── s32k144_ewm/          # NXP S32DS "S32K144_Project_EWM" demo 的 Zephyr 移植
 │       ├── build.ps1
-│       └── boards/s32k144_evb.overlay  # LPIT0 设备树节点
+│       └── boards/s32k144_evb.overlay  # EWM 设备树节点，并禁用 wdog
 ├── boards/                   # 本地板级支持（如 nxp/s32k144_evb）
+├── dts/
+│   ├── arm/nxp/s32/nxp_s32k144.dtsi   # SoC 节点（含 LPIT0）
+│   └── bindings/timer/nxp,s32k1-lpit.yaml
 ├── patches/
-│   └── hal_nxp-s32k1-clock-divider-fix.patch  # NXP S32K1 HAL 时钟分频表修复
+│   └── hal_nxp-s32k1-ftm45-clock-slot-fix.patch  # HAL 时钟枚举槽位对齐修复
 ├── deps/                     # west 拉取的依赖（Zephyr、HAL 等，通常不直接提交）
 └── manifest/                 # west manifest
 ```
@@ -27,7 +34,7 @@ zephyr_ws/
 - Zephyr SDK（脚本会尝试自动探测常见位置，也可通过 `-ZephyrSdkDir` 指定）。
 - west 工作区已初始化并更新依赖（`west update`）。
 
-> 说明：`deps/`、`.west/` 等目录通常由 west 管理，不建议手动大量修改其中内容。
+> 说明：`deps/`、`.west/` 等目录通常由 west 管理，不建议手动大量修改其中内容。本仓库唯一需要修改 `deps/` 的地方是下面的 HAL 频率表修复补丁。
 
 ## 构建与烧录（推荐方式）
 
@@ -45,7 +52,17 @@ cd applications\s32k144_blinky
 .\build.ps1
 ```
 
-构建输出默认位于工作区根目录的 `build\<应用名>\`（例如 `build\hello_world\`、`build\s32k144_blinky\`），不会写入应用目录内。
+```powershell
+cd applications\hello_clocks
+.\build.ps1
+```
+
+```powershell
+cd applications\s32k144_ewm
+.\build.ps1
+```
+
+构建输出默认位于工作区根目录的 `build\<应用名>\`（例如 `build\hello_world\`、`build\s32k144_ewm\`），不会写入应用目录内。
 
 常用参数：
 
@@ -76,25 +93,46 @@ west flash -d ..\..\build\<应用名>
 
 > 提示：如果你曾使用 IDE/其他工具烧录到其他输出目录，注意不要混淆固件来源。优先使用本脚本生成的 `build\<应用名>\` 目录下的镜像。
 
-## NXP S32K1 HAL 时钟分频表修复（重要）
+## NXP S32K1 HAL 时钟频率表对齐修复（重要）
 
-在本仓库使用的 NXP S32K1 HAL 版本中，SCG 异步分频相关查找表存在映射问题，可能导致外设时钟上报错误，进而引发 **UART 波特率不匹配**（典型现象：配置为 115200 但实际输出约 57600）。
+本工作区的 S32K144 SoC 支持来自本地 HAL fork 的提交（`0acf4f3b9`）。下面的
+时钟槽位修复不在该提交里，而是 `patches/` 中打在工作树上的补丁，`west update`
+后需要重新 apply。S32K144 的
+`Clock_Ip_Cfg_Defines.h` 对不存在的外设（`FTM4/5_EXT`、`FTM4/5`）只保留了编号
+而注释掉了宏，但 HAL 的 `FreqTable[]`、`Clock_Ip_au8ClockFeatures[]` 等表都是
+按枚举值下标的紧凑数组，导致从枚举值 47 开始整体错位 4 位：
+
+- `Clock_Ip_GetClockFrequency(LPUART1_CLK = 78)` 实际落到 `PDB0_CLK` 的
+  getter，返回 BUS 80 MHz；而 LPUART1 实际是 SPLLDIV2 = 40 MHz。
+- LPUART 驱动按 80 MHz 计算 SBR，硬件实际 40 MHz，于是配置 115200 时串口
+  实际只有 57600（乱码）。
+- `clock_control_on(LPUART1_CLK)` / `Clock_Ip_EnableModuleClock()` 也会访问
+  错位的 `au8ClockFeatures` 行（78 → PDB0 的 PCC[54]，59 → FLEXCAN1 的
+  PCC[37]）。目前 UART/EWM 能用是因为启动 gate 配置恰好已经把它们的 PCC
+  打开了，不能依赖。
 
 本仓库提供修复补丁：
 
-- `patches/hal_nxp-s32k1-clock-divider-fix.patch`
+- `patches/hal_nxp-s32k1-ftm45-clock-slot-fix.patch`
+
+补丁恢复被注释掉的 4 个 `CLOCK_IP_HAS_FTM4/5*_CLK` 宏（编号 47/48/69/70 本来
+就为它们保留），使所有按枚举值下标的表自动对齐。由于 S32K144 的
+`SIM.FTMOPT0` 没有 FTM4/5 的 CLKSEL 字段，补丁同时让两个
+`get_FTM4/5_EXT_CLK_Frequency()` 在 S32K144 下直接返回 0。修复后
+`clock_control_get_rate(LPUART1_CLK)` 返回 40 MHz，115200 串口正常，
+`clock_control_on()` 也落到正确的 PCC 槽位。
+
+> 旧的 `patches/hal_nxp-s32k1-clock-divider-fix.patch` 是错误修复：它把
+> SCG 分频编程表改成了 `log2(divider)`，导致逻辑 /1 被写成硬件 0（关闭
+> SIRCDIV）。该补丁已删除，不要恢复。
 
 ### 何时需要打补丁
 
-如果执行过 `west update` 导致 `deps/modules/hal/nxp` 被覆盖，或者发现串口仍出现波特率异常，请重新打补丁。
-
-### 如何手动打补丁
-
-在仓库根目录执行：
+如果执行过 `west update` 导致 `deps/modules/hal/nxp` 被覆盖，请重新打补丁：
 
 ```powershell
-cd D:\000_repo\zephyr_ws
-git -C deps\modules\hal\nxp apply patches\hal_nxp-s32k1-clock-divider-fix.patch
+# 在仓库根目录执行
+git -C deps\modules\hal\nxp apply patches\hal_nxp-s32k1-ftm45-clock-slot-fix.patch
 ```
 
 打补丁后重新编译并烧录。
@@ -106,7 +144,7 @@ git -C deps\modules\hal\nxp apply patches\hal_nxp-s32k1-clock-divider-fix.patch
 - 若出现乱码，优先检查：
   1. 串口工具波特率是否为 115200
   2. 是否烧录了最新构建产物（`build\<应用名>\`）
-  3. HAL 补丁是否已应用（见上节）
+  3. HAL 频率表补丁是否已应用（见上节）
 
 ## 常见问题
 
@@ -130,6 +168,13 @@ git -C deps\modules\hal\nxp apply patches\hal_nxp-s32k1-clock-divider-fix.patch
 - 确认使用的是本脚本生成的构建目录对应固件
 - 如需清理后重建，尝试 `.\build.ps1 -Pristine` 后再 `.\build.ps1 -Flash`
 
+## 贡献
+
+`master` 分支受保护，不接受直接 `commit` / `push`。请从 feature branch 发起 Pull
+Request，并使用 Squash merge 合并；详细流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 ## 许可
 
-各子项目/上游组件遵循其各自许可证；本仓库中新增脚本与补丁文件请以仓库实际文件头或提交说明为准。
+本仓库原创的脚本、应用代码与文档采用 Apache-2.0（见 [LICENSE](LICENSE)）。
+`deps/` 下的 Zephyr、NXP HAL 等上游组件遵循各自许可证；`patches/` 中的补丁修改
+的是对应上游组件，其许可证不变。
