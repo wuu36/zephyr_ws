@@ -126,11 +126,11 @@ Serial console: COM3 @115200 8N1 (JLink CDC UART). Expected output
     SCG SIRCCSR=01000007 SIRCDIV=00000101 PCC[ADC0]=c2000000 PCC[LPIT]=c2000000
     ADC CFG1=00000004 CFG2=0000000c SC2=00000000 SC3=00000000
     LPIT0: 8000000 Hz, 100000 us, 800000 ticks, stop1 sleep
-    LPUART1: PCS=SIRC_DIV2 BAUD=01600003 (115942 baud)
+    LPUART1: PCS=SIRC_DIV2 BAUD=16000003 (115942 baud)
     Sampling after each wake; core enters STOP1 between samples
 
-    tick=1 uptime_awake=12 ms ADC0-CH12 [###############################-] Vin=3294 mV Raw=4088
-    tick=2 uptime_awake=25 ms ADC0-CH12 [###############################-] Vin=3294 mV Raw=4088
+    tick=1 uptime_awake=45 ms ADC0-CH12 [##########################------] Vin=2768 mV Raw=3436
+    tick=2 uptime_awake=53 ms ADC0-CH12 [##########################------] Vin=2769 mV Raw=3437
     ...
 
 The register dump decodes as follows:
@@ -153,4 +153,7 @@ Hardware verification (S32K144 EVB, 2026-12-06):
   input on PTC14.
 * The console stayed readable across the ~500 STOP1 wake-ups captured,
   with the LPUART1 clock switched to SIRC_DIV2 and ``BAUD`` reprogrammed
-  to ``0x01600003``.
+  to ``0x16000003``.
+* A J-Link reset with the serial capture open produced the full Stage 2
+  boot banner and ``LPUART1: PCS=SIRC_DIV2 BAUD=16000003 (115942 baud)``,
+  followed immediately by ``tick=1`` with no garbage at the switch.
