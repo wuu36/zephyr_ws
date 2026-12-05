@@ -52,6 +52,19 @@
       "sdk": "${workspaceFolder}/../zephyr-sdk-1.0.1",
       "intellisense.provider": "cpptools",
       "path": "applications/s32k144_ewm"
+    },
+    {
+      "build.configurations": [
+        {
+          "name": "primary",
+          "board": "s32k144_evb",
+          "active": "true"
+        }
+      ],
+      "toolchain": "zephyr",
+      "sdk": "${workspaceFolder}/../zephyr-sdk-1.0.1",
+      "intellisense.provider": "cpptools",
+      "path": "applications/s32k144_adc_low_power"
     }
   ],
   "zephyr-workbench.env.BOARD_ROOT": [

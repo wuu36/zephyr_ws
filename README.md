@@ -15,9 +15,12 @@ zephyr_ws/
 │   │                          #   LPIT 1s 定时，SIRC + STOP1 睡眠
 │   │   ├── build.ps1
 │   │   └── boards/s32k144_evb.overlay  # 启用 LPIT0，选择 SIRC/STOP1
-│   └── s32k144_ewm/          # NXP S32DS "S32K144_Project_EWM" demo 的 Zephyr 移植
+│   ├── s32k144_ewm/          # NXP S32DS "S32K144_Project_EWM" demo 的 Zephyr 移植
+│   │   ├── build.ps1
+│   │   └── boards/s32k144_evb.overlay  # EWM 设备树节点，并禁用 wdog
+│   └── s32k144_adc_low_power/  # NXP S32DS "adc_low_power_s32k144" demo 的 Zephyr 移植
 │       ├── build.ps1
-│       └── boards/s32k144_evb.overlay  # EWM 设备树节点，并禁用 wdog
+│       └── boards/s32k144_evb.overlay  # ADC0/PTC14 + LPIT0 100ms + STOP1
 ├── boards/                   # 本地板级支持（如 nxp/s32k144_evb）
 ├── dts/
 │   ├── arm/nxp/s32/nxp_s32k144.dtsi   # SoC 节点（含 LPIT0）
@@ -62,7 +65,14 @@ cd applications\s32k144_ewm
 .\build.ps1
 ```
 
+```powershell
+cd applications\s32k144_adc_low_power
+.\build.ps1
+```
+
 构建输出默认位于工作区根目录的 `build\<应用名>\`（例如 `build\hello_world\`、`build\s32k144_ewm\`），不会写入应用目录内。
+
+> `s32k144_adc_low_power` 直接操作 ADC 寄存器（MCUX ADC12 驱动与 S32K1 RTD 头不兼容），详见该应用目录下的 `README.rst`。
 
 常用参数：
 
