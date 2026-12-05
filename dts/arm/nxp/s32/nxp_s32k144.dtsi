@@ -30,6 +30,16 @@
 			compatible = "mmio-sram";
 			reg = <0x20000000 DT_SIZE_K(28)>;
 		};
+
+		lpit0: lpit@40037000 {
+			compatible = "nxp,s32k1-lpit";
+			reg = <0x40037000 0x1000>;
+			interrupts = <48 0>;
+			clocks = <&clock NXP_S32_LPIT0_CLK>;
+			nxp,pcc-index = <55>;
+			nxp,source-frequency = <8000000>;
+			status = "disabled";
+		};
 	};
 };
 
