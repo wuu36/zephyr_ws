@@ -1,7 +1,7 @@
 # 贡献流程
 
 本仓库默认分支 `master` 受保护：**不允许直接 commit / push**。所有修改必须走
-feature branch → Pull Request → Squash merge。
+feature branch → Pull Request → Merge commit。
 
 ## 分支
 
@@ -42,7 +42,10 @@ git push -u origin feat/my-change
 gh pr create --base master
 ```
 
-PR 合并方式为 **Squash and merge**，合并后删除 head branch。PR 描述请写明：
+PR 合并方式为 **Create a merge commit**，合并后删除 head branch。`master` 不再
+要求线性历史，merge commit 会把分支拓扑连回主分支。GitHub 要求至少保留
+squash 或 rebase 之一，仓库仍允许 squash 作为备用，但常规流程使用 merge
+commit。PR 描述请写明：
 
 - 改了什么、为什么；
 - 构建结果（0 warning / 0 error）；

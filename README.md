@@ -181,7 +181,7 @@ git -C deps\modules\hal\nxp apply patches\hal_nxp-s32k1-ftm45-clock-slot-fix.pat
 ## 贡献
 
 `master` 分支受保护，不接受直接 `commit` / `push`。请从 feature branch 发起 Pull
-Request，并使用 Squash merge 合并；详细流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+Request，并使用 Merge commit 合并；详细流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 许可
 
