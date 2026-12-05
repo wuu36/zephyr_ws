@@ -1,0 +1,62 @@
+diff --git a/s32/drivers/s32k1/Mcu/src/Clock_Ip_Frequency.c b/s32/drivers/s32k1/Mcu/src/Clock_Ip_Frequency.c
+index 3c271ae56..b2bca818e 100644
+--- a/s32/drivers/s32k1/Mcu/src/Clock_Ip_Frequency.c
++++ b/s32/drivers/s32k1/Mcu/src/Clock_Ip_Frequency.c
+@@ -904,7 +904,13 @@ static uint32 get_FTM3_EXT_CLK_Frequency(void) {
+ /* Return FTM4_EXT_CLK frequency */
+ static uint32 get_FTM4_EXT_CLK_Frequency(void) {
+ 
++#if defined(CLOCK_IP_S32K144)
++    /* S32K144 has no FTM4: SIM.FTMOPT0 has no FTM4CLKSEL field. The enum
++     * slot is kept only so the name-indexed tables stay aligned. */
++    return 0U;
++#else
+     return Clock_Ip_apfFreqTableSimFtm[((IP_SIM->FTMOPT0 & SIM_FTMOPT0_FTM4CLKSEL_MASK) >> SIM_FTMOPT0_FTM4CLKSEL_SHIFT)]();       /*  Selector value */
++#endif
+ }
+ #endif
+ 
+@@ -912,7 +918,13 @@ static uint32 get_FTM4_EXT_CLK_Frequency(void) {
+ /* Return FTM5_EXT_CLK frequency */
+ static uint32 get_FTM5_EXT_CLK_Frequency(void) {
+ 
++#if defined(CLOCK_IP_S32K144)
++    /* S32K144 has no FTM5: SIM.FTMOPT0 has no FTM5CLKSEL field. The enum
++     * slot is kept only so the name-indexed tables stay aligned. */
++    return 0U;
++#else
+     return Clock_Ip_apfFreqTableSimFtm[((IP_SIM->FTMOPT0 & SIM_FTMOPT0_FTM5CLKSEL_MASK) >> SIM_FTMOPT0_FTM5CLKSEL_SHIFT)]();       /*  Selector value */
++#endif
+ }
+ #endif
+ 
+diff --git a/s32/soc/s32k144/include/Clock_Ip_Cfg_Defines.h b/s32/soc/s32k144/include/Clock_Ip_Cfg_Defines.h
+index 2664e6f49..71c5fa078 100644
+--- a/s32/soc/s32k144/include/Clock_Ip_Cfg_Defines.h
++++ b/s32/soc/s32k144/include/Clock_Ip_Cfg_Defines.h
+@@ -222,9 +222,9 @@ extern "C"{
+ #define CLOCK_IP_HAS_FTM1_EXT_CLK         44U
+ #define CLOCK_IP_HAS_FTM2_EXT_CLK         45U
+ #define CLOCK_IP_HAS_FTM3_EXT_CLK         46U
+-/* FTM4/FTM5 not present on S32K144 */
+-/* #define CLOCK_IP_HAS_FTM4_EXT_CLK         47U */
+-/* #define CLOCK_IP_HAS_FTM5_EXT_CLK         48U */
++/* Keep the enum slots for FTM4/FTM5_EXT so all name-indexed tables stay aligned. */
++#define CLOCK_IP_HAS_FTM4_EXT_CLK         47U
++#define CLOCK_IP_HAS_FTM5_EXT_CLK         48U
+ #define CLOCK_IP_FEATURE_PRODUCERS_NO         49U
+ #define CLOCK_IP_HAS_ADC0_CLK         50U
+ #define CLOCK_IP_HAS_ADC1_CLK         51U
+@@ -245,9 +245,9 @@ extern "C"{
+ #define CLOCK_IP_HAS_FTM1_CLK         66U
+ #define CLOCK_IP_HAS_FTM2_CLK         67U
+ #define CLOCK_IP_HAS_FTM3_CLK         68U
+-/* FTM4/FTM5 not present on S32K144 */
+-/* #define CLOCK_IP_HAS_FTM4_CLK         69U */
+-/* #define CLOCK_IP_HAS_FTM5_CLK         70U */
++/* Keep the enum slots for FTM4/FTM5 so all name-indexed tables stay aligned. */
++#define CLOCK_IP_HAS_FTM4_CLK         69U
++#define CLOCK_IP_HAS_FTM5_CLK         70U
+ #define CLOCK_IP_HAS_LPI2C0_CLK         71U
+ #define CLOCK_IP_HAS_LPIT0_CLK         72U
+ #define CLOCK_IP_HAS_LPSPI0_CLK         73U
