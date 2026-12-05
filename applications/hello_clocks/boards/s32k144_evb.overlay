@@ -2,23 +2,24 @@
  * Copyright 2026 NXP
  * SPDX-License-Identifier: Apache-2.0
  *
- * LPIT0 node for S32K144 EVB, based on the S32DS "HelloClocks" demo.
- * LPIT0 base 0x40037000, channel 0 IRQ = 48 (S32K144.h).
- * clocks = <&clock 72> is LPIT0_CLK -> SPLLDIV2 (demo's PCC PCS=6).
+ * LPIT0 as a sleep-safe periodic wake-up source.
  *
- * NOTE: no nxp,lpit-channel child node is declared on purpose. Zephyr's
- * counter_mcux_lpit driver uses a newer LPIT register layout (CHANNEL[]) that
- * does not match the S32K1 HAL header (TMR[]), so it cannot be used here.
- * This application drives LPIT0 directly from the dts-provided resources.
+ * SIRC is the only S32K1 oscillator that can be kept alive in STOP/VLP
+ * mode, so the LPIT is clocked from SIRCDIV2 and SIRCSTEN/SIRCLPEN are set.
+ * The SoC node itself is declared in dts/arm/nxp/s32/nxp_s32k144.dtsi; this
+ * overlay only enables it and selects the low-power configuration.
  */
 
-&{/soc} {
-	lpit0: lpit@40037000 {
-		compatible = "nxp,lpit";
-		reg = <0x40037000 0x1000>;
-		interrupts = <48 0>;
-		clocks = <&clock 72>;
-		max-load-value = <0xFFFFFFFF>;
-		status = "okay";
-	};
+&lpit0 {
+	status = "okay";
+
+	nxp,clock-source = "sirc";
+	nxp,clock-divider = <1>;
+	nxp,source-frequency = <8000000>;
+	nxp,keep-clock-in-stop;
+	nxp,sleep-mode = "stop1";
+
+	period-us = <1000000>;
+
+	enable-run-in-doze;
 };
