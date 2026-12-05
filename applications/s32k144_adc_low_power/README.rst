@@ -14,8 +14,8 @@ Implemented so far:
 * Stage 3: LPIT0 triggers ADC0 through TRGMUX every 100 ms; the ADC
   hardware compare gates the interrupt to ``Vin > Vref/2``, and the ADC
   interrupt (IRQ 39) wakes the core from STOP1.
-
-The Vref calibration (stage 4) is out of scope for now.
+* Stage 4: Vref is measured from the internal bandgap (falling back to
+  VREFSH/VREFSL) after calibration and used for the Vin calculation.
 
 What the original demo does:
 
@@ -103,6 +103,25 @@ Register programming:
 * ``SC1[0] = AIEN | ADCH(12)`` arms channel 0; the conversion starts on the
   next TRGMUX trigger, and the ISR reads ``R[0]`` (which clears ``COCO``)
 
+Vref calibration (stage 4):
+
+* After the auto-calibration and before the hardware trigger is armed,
+  ``adc_measure_vref()`` switches back to software trigger
+  (``SC2 = 0``, ``AIEN = 0``) and reads three internal channels:
+  BANDGAP = 27, VREFSH = 29 and VREFSL = 30. The ADC is not reset, so
+  the calibration is kept.
+* If ``0 < BG < 4095``: ``Vref = 4095 * 1000 / BG``. Otherwise the
+  VREFSH/VREFSL branch is used: ``VrefH = 4095 * 1000 / SH``,
+  ``VrefL = 4095 * 1000 / SL``, ``Vref = VrefH - VrefL``. Every divisor
+  is guarded.
+* A result outside 2500-3600 mV falls back to the devicetree value
+  (3300 mV) and prints ``[fallback]``.
+* The measured value replaces the devicetree Vref in the Vin conversion.
+  The banner prints BG/SH/SL raw, the measured Vref and the DT value.
+* Measured on the EVB: ``BG=1249 SH=4095 SL=0 -> Vref=3278 mV
+  (DT=3300)``, so Vin uses 3278 mV. A second boot measured
+  ``BG=1250 -> 3276 mV``, i.e. about 2 mV of run-to-run variation.
+
 TRGMUX and the ADC interrupt:
 
 * LPIT0 channel 0 is TRGMUX source 17; ADC0 ADHWT TLA0 is target 12, which
@@ -138,8 +157,9 @@ Serial console: COM3 @115200 8N1 (JLink CDC UART). Expected output
 
     *** Booting Zephyr OS build v4.5.0 ***
 
-    *** S32K144 ADC low-power demo (Stage 3) ***
-    ADC0: 12-bit, channel 12 (expected ADC0_SE12/PTC14), Vref=3300 mV, sample time=12
+    *** S32K144 ADC low-power demo (Stage 4) ***
+    Vref raw: BG=1249 SH=4095 SL=0 -> Vref=3278 mV (DT=3300)
+    ADC0: 12-bit, channel 12 (expected ADC0_SE12/PTC14), Vref=3278 mV, sample time=12
     SCG SIRCCSR=01000007 SIRCDIV=00000101 PCC[ADC0]=c2000000 PCC[LPIT]=c2000000
     ADC CFG1=00000004 CFG2=0000000c SC2=00000070 SC3=00000000 CV[0]=00000800
     TRGMUXn[3]=00000011 (LPIT CH0 -> ADC0 ADHWT TLA0)
@@ -147,8 +167,8 @@ Serial console: COM3 @115200 8N1 (JLink CDC UART). Expected output
     LPUART1: PCS=SIRC_DIV2 BAUD=16000003 (115942 baud)
     LPIT triggers ADC0 every 100 ms; ADC IRQ wakes STOP1
 
-    sample=1 uptime_awake=51 ms ADC0-CH12 [#####################-----------] Vin=2170 mV Raw=2694
-    sample=2 uptime_awake=59 ms ADC0-CH12 [#####################-----------] Vin=2170 mV Raw=2694
+    sample=1 uptime_awake=56 ms ADC0-CH12 [#####################-----------] Vin=2157 mV Raw=2695
+    sample=2 uptime_awake=64 ms ADC0-CH12 [#####################-----------] Vin=2157 mV Raw=2695
     ...
 
 The register dump decodes as follows:
@@ -166,7 +186,23 @@ The register dump decodes as follows:
 
 Hardware verification (S32K144 EVB, 2026-12-06):
 
-Stage 3 (current firmware):
+Stage 4 (current firmware):
+
+* Clean build: 0 warnings, 0 errors; ``# CONFIG_ADC is not set``.
+* Boot banner: ``Vref raw: BG=1249 SH=4095 SL=0 -> Vref=3278 mV
+  (DT=3300)``, then ``ADC0: ... Vref=3278 mV``; the Stage 3 registers are
+  unchanged (``SC2=0x00000070``, ``CV[0]=0x00000800``,
+  ``TRGMUXn[3]=0x00000011``).
+* 20 s capture after reset: 126 samples, ``sample`` delta always 1, line
+  interval 92-107 ms (mean 99.6 ms, median 100.0 ms), raw 2695-2696,
+  Vin 2157 mV using the measured 3278 mV.
+* A second boot measured ``BG=1250 -> 3276 mV`` (about 2 mV of run-to-run
+  variation).
+* The below-threshold path is still not measured separately: the compare
+  gate is configured, but the CV override test is blocked by JLink reset
+  behavior (same limitation as Stage 3).
+
+Stage 3 (previous firmware):
 
 * Clean build: 0 warnings, 0 errors; ``# CONFIG_ADC is not set``.
 * Boot banner after reset: ``SC2=0x00000070`` (ADTRG, ACFE, ACFGT),
