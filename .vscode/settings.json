@@ -5,7 +5,7 @@
       "build.configurations": [
         {
           "name": "primary",
-          "board": "s32k148_evb",
+          "board": "s32k144_evb",
           "active": "true"
         }
       ],
@@ -26,6 +26,32 @@
       "sdk": "${workspaceFolder}/../zephyr-sdk-1.0.1",
       "intellisense.provider": "cpptools",
       "path": "applications/s32k144_blinky"
+    },
+    {
+      "build.configurations": [
+        {
+          "name": "primary",
+          "board": "s32k144_evb",
+          "active": "true"
+        }
+      ],
+      "toolchain": "zephyr",
+      "sdk": "${workspaceFolder}/../zephyr-sdk-1.0.1",
+      "intellisense.provider": "cpptools",
+      "path": "applications/hello_clocks"
+    },
+    {
+      "build.configurations": [
+        {
+          "name": "primary",
+          "board": "s32k144_evb",
+          "active": "true"
+        }
+      ],
+      "toolchain": "zephyr",
+      "sdk": "${workspaceFolder}/../zephyr-sdk-1.0.1",
+      "intellisense.provider": "cpptools",
+      "path": "applications/s32k144_ewm"
     }
   ],
   "zephyr-workbench.env.BOARD_ROOT": [
