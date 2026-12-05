@@ -11,9 +11,11 @@ Implemented so far:
   reference, printed as a bar graph on the 115200 baud LPUART console.
 * Stage 2: LPIT0 channel 0 wakes the core from STOP1 every 100 ms; one ADC
   sample is taken after each wake.
+* Stage 3: LPIT0 triggers ADC0 through TRGMUX every 100 ms; the ADC
+  hardware compare gates the interrupt to ``Vin > Vref/2``, and the ADC
+  interrupt (IRQ 39) wakes the core from STOP1.
 
-TRGMUX hardware triggering and the Vref calibration are out of scope for
-now.
+The Vref calibration (stage 4) is out of scope for now.
 
 What the original demo does:
 
@@ -85,31 +87,46 @@ ADC clock path (verified against the S32DS project, not assumed):
 
 Register programming:
 
-* ``SC2 = 0``: software trigger, VREFH/VREFL reference, no compare, no DMA
 * ``CFG1``: ``ADICLK = 0`` (ALTCLK1), ``MODE = 1`` (12-bit), ``ADIV = 0``
   (divide by one)
 * ``CFG2``: ``SMPLTS = 12``
 * ``SC3``: automatic calibration with maximum hardware averaging, then
   restored to zero; ``CALF`` (SC3 bit 6, not named in the RTD header) is
   checked
-* ``SC1[0] = ADCH(12)`` starts one conversion; ``COCO`` is polled with a
-  10 ms timeout and the result is read from ``R[0]``
+* ``SIM->ADCOPT``: ``ADC0TRGSEL = 1`` and ``ADC0PRETRGSEL = 1`` (TRGMUX).
+  This mux is in SIM, not in TRGMUX, and is required for hardware
+  triggering.
+* ``CV[0] = ADC_CV_CV(2048)``: compare against Vref/2
+* ``SC2``: ``ADTRG = 1`` (hardware trigger), ``ACFE = 1`` and
+  ``ACFGT = 1`` (interrupt only when the result is greater than CV[0]);
+  ``ACREN = 0``, ``REFSEL = 0``, no DMA
+* ``SC1[0] = AIEN | ADCH(12)`` arms channel 0; the conversion starts on the
+  next TRGMUX trigger, and the ISR reads ``R[0]`` (which clears ``COCO``)
 
-LPIT and STOP1:
+TRGMUX and the ADC interrupt:
 
-* ``LPIT0`` runs from SIRCDIV2 and keeps counting in STOP1 because SIRC is
-  kept enabled (SIRCSTEN/SIRCLPEN). Its IRQ sets ``sample_due`` and
-  increments ``tick_count``.
+* LPIT0 channel 0 is TRGMUX source 17; ADC0 ADHWT TLA0 is target 12, which
+  maps to ``TRGMUXn[3]`` SEL0 (6 bits, no shift). ``main()`` writes and
+  reads back ``TRGMUXn[3] = 0x11``.
+* ``LPIT0->MIER = 0``: the LPIT no longer raises an interrupt. It only
+  generates the 100 ms trigger, which keeps running in STOP1 because SIRC
+  is kept enabled (SIRCSTEN/SIRCLPEN).
+* The ADC interrupt (IRQ 39) is the only wake source. Its ISR saves ``R[0]``
+  and sets ``adc_event``; the main loop prints one line per event and goes
+  back to STOP1. When ``Vin <= CV[0]`` the compare gates the interrupt, so
+  the core stays in STOP1 and nothing is printed, matching the original
+  demo.
+
+STOP1 and output:
+
 * ``enter_stop1()`` selects STOP1 through ``SMC_PMCTRL``/``SMC_STOPCTRL``,
-  sets ``SCB_SCR_SLEEPDEEP`` and executes ``WFI``; the LPIT interrupt wakes
-  the core. Sampling happens in the main loop after the wake, not in the
-  ISR.
-* The serial line prints ``tick`` (LPIT interrupts) and ``uptime_awake``
-  (Zephyr millisecond clock). ``uptime_awake`` stops while the core is in
-  STOP1 because SysTick stops, so it is not wall-clock time and must not be
-  used to measure the period. The 100 ms cadence is verified from the
-  host-side line timestamps and from consecutive ``tick`` values, which
-  increase by one per wake-up.
+  sets ``SCB_SCR_SLEEPDEEP`` and executes ``WFI``.
+* The serial line prints ``sample`` and ``uptime_awake`` (Zephyr
+  millisecond clock). ``uptime_awake`` stops while the core is in STOP1
+  because SysTick stops, so it is not wall-clock time and must not be used
+  to measure the period. The 100 ms cadence is verified from the host-side
+  line timestamps and from consecutive ``sample`` values, which increase by
+  one per ADC interrupt.
 
 Build and flash::
 
@@ -121,16 +138,17 @@ Serial console: COM3 @115200 8N1 (JLink CDC UART). Expected output
 
     *** Booting Zephyr OS build v4.5.0 ***
 
-    *** S32K144 ADC low-power demo (Stage 2) ***
+    *** S32K144 ADC low-power demo (Stage 3) ***
     ADC0: 12-bit, channel 12 (expected ADC0_SE12/PTC14), Vref=3300 mV, sample time=12
     SCG SIRCCSR=01000007 SIRCDIV=00000101 PCC[ADC0]=c2000000 PCC[LPIT]=c2000000
-    ADC CFG1=00000004 CFG2=0000000c SC2=00000000 SC3=00000000
+    ADC CFG1=00000004 CFG2=0000000c SC2=00000070 SC3=00000000 CV[0]=00000800
+    TRGMUXn[3]=00000011 (LPIT CH0 -> ADC0 ADHWT TLA0)
     LPIT0: 8000000 Hz, 100000 us, 800000 ticks, stop1 sleep
     LPUART1: PCS=SIRC_DIV2 BAUD=16000003 (115942 baud)
-    Sampling after each wake; core enters STOP1 between samples
+    LPIT triggers ADC0 every 100 ms; ADC IRQ wakes STOP1
 
-    tick=1 uptime_awake=45 ms ADC0-CH12 [##########################------] Vin=2768 mV Raw=3436
-    tick=2 uptime_awake=53 ms ADC0-CH12 [##########################------] Vin=2769 mV Raw=3437
+    sample=1 uptime_awake=51 ms ADC0-CH12 [#####################-----------] Vin=2170 mV Raw=2694
+    sample=2 uptime_awake=59 ms ADC0-CH12 [#####################-----------] Vin=2170 mV Raw=2694
     ...
 
 The register dump decodes as follows:
@@ -141,19 +159,36 @@ The register dump decodes as follows:
   set, PCS = 2 (SIRC_DIV2)
 * ``CFG1 = 0x00000004``: ADICLK = 0, MODE = 1 (12-bit), ADIV = 0
 * ``CFG2 = 0x0000000c``: SMPLTS = 12
+* ``SC2 = 0x00000070``: ADTRG, ACFE and ACFGT set; compare greater than
+  ``CV[0]``
+* ``CV[0] = 0x00000800``: compare threshold 2048
+* ``TRGMUXn[3] = 0x00000011``: SEL0 = 17, LPIT channel 0 -> ADC0 ADHWT TLA0
 
 Hardware verification (S32K144 EVB, 2026-12-06):
 
+Stage 3 (current firmware):
+
+* Clean build: 0 warnings, 0 errors; ``# CONFIG_ADC is not set``.
+* Boot banner after reset: ``SC2=0x00000070`` (ADTRG, ACFE, ACFGT),
+  ``CV[0]=0x00000800`` and ``TRGMUXn[3]=0x00000011`` (SEL0 = 17), then
+  ``sample=1`` with no garbage.
+* 12 s host-timestamped capture: 122 samples, consecutive ``sample``
+  values differ by one, line interval 87-113 ms (mean 99.6 ms), raw
+  2695-2696 (above the 2048 threshold).
+* The optional ``CV[0]`` override test was skipped: JLink Commander's
+  ``connect`` resets the S32K144 (V9.54 has no ``-NoReset`` option) and
+  ``adc_init()`` rewrites ``CV[0]``. The gate is configured by
+  ``SC2[ACFE/ACFGT]`` and ``CV[0]``; the below-threshold path was not
+  measured separately because of this reset limitation.
+
+Stage 2 (previous firmware):
+
 * 50 s capture: 503 samples; every consecutive ``tick`` value differs by
   one, and the host-side line interval is 78-115 ms (median 100.0 ms,
-  mean 99.6 ms). A 10 s window with 100 samples showed ticks 253 -> 352
-  and intervals of 90-106 ms.
+  mean 99.6 ms).
 * Turning the potentiometer moved raw across the full range, 4095 to 0
   (3.30 V to 0 V), confirming that external channel 12 is the ADC0_SE12
   input on PTC14.
 * The console stayed readable across the ~500 STOP1 wake-ups captured,
   with the LPUART1 clock switched to SIRC_DIV2 and ``BAUD`` reprogrammed
   to ``0x16000003``.
-* A J-Link reset with the serial capture open produced the full Stage 2
-  boot banner and ``LPUART1: PCS=SIRC_DIV2 BAUD=16000003 (115942 baud)``,
-  followed immediately by ``tick=1`` with no garbage at the switch.
