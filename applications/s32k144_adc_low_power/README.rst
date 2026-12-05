@@ -177,8 +177,9 @@ Stage 3 (current firmware):
   2695-2696 (above the 2048 threshold).
 * The optional ``CV[0]`` override test was skipped: JLink Commander's
   ``connect`` resets the S32K144 (V9.54 has no ``-NoReset`` option) and
-  ``adc_init()`` rewrites ``CV[0]``. The gate is evidenced by the register
-  values above and by only results above ``CV[0]`` producing interrupts.
+  ``adc_init()`` rewrites ``CV[0]``. The gate is configured by
+  ``SC2[ACFE/ACFGT]`` and ``CV[0]``; the below-threshold path was not
+  measured separately because of this reset limitation.
 
 Stage 2 (previous firmware):
 

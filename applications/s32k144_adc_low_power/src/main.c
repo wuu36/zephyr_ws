@@ -394,7 +394,11 @@ static int adc_init(void)
 	uint32_t reg;
 	int ret;
 
-	/* Software trigger, VREFH/VREFL, no compare, no DMA, no interrupt. */
+	/*
+	 * Calibration phase: software trigger, VREFH/VREFL, no compare, no
+	 * DMA, no interrupt. The hardware trigger and compare are enabled
+	 * after calibration.
+	 */
 	adc->SC2 = 0U;
 
 	/*
