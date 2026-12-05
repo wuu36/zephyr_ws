@@ -6,7 +6,8 @@
         "${workspaceFolder}/build/hello_world/compile_commands.json",
         "${workspaceFolder}/build/hello_clocks/compile_commands.json",
         "${workspaceFolder}/build/s32k144_blinky/compile_commands.json",
-        "${workspaceFolder}/build/s32k144_ewm/compile_commands.json"
+        "${workspaceFolder}/build/s32k144_ewm/compile_commands.json",
+        "${workspaceFolder}/build/s32k144_adc_low_power/compile_commands.json"
       ],
       "compilerPath": "${workspaceFolder}/../zephyr-sdk-1.0.1/gnu/arm-zephyr-eabi/bin/arm-zephyr-eabi-gcc.exe",
       "includePath": [
