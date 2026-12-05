@@ -1,0 +1,35 @@
+/*
+ * Copyright 2026 NXP
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ADC0 configuration taken from the S32DS "adc_low_power_s32k144" demo:
+ * 12-bit, sample time 12, VREFH/VREFL reference, external channel 12 on
+ * PTC14 (the on-board potentiometer).
+ *
+ * The node keeps the standard nxp,adc12 compatible because that binding
+ * already describes the hardware, but CONFIG_ADC is deliberately left off:
+ * the MCUX ADC12 driver does not compile against the S32K1 RTD headers
+ * (ADC_Type has CV[2], not CV1/CV2). The application programs the ADC
+ * registers directly, like the LPIT port in hello_clocks.
+ */
+
+#include <nxp/s32/pinctrl/S32K144_LQFP100-pinctrl.h>
+
+&pinctrl {
+	adc0_default: adc0_default {
+		group0 {
+			pinmux = <ADC0_SE12_PTC14>;
+			drive-strength = "low";
+		};
+	};
+};
+
+&adc0 {
+	status = "okay";
+
+	sample-time = <12>;
+	vref-mv = <3300>;
+
+	pinctrl-0 = <&adc0_default>;
+	pinctrl-names = "default";
+};
