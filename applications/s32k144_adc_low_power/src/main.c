@@ -3,13 +3,16 @@
  *
  * Zephyr port of the NXP S32DS bare-metal demo "adc_low_power_s32k144".
  *
- * Stage 2: LPIT0 channel 0 wakes the core from STOP1 every 100 ms. The
- * application samples ADC0 external channel 12 (expected ADC0_SE12 on
- * PTC14) after each wake, prints a bar graph on the LPUART console and goes
- * back to STOP1.
+ * Stage 3: LPIT0 channel 0 generates a 100 ms trigger that TRGMUX routes
+ * to ADC0. ADC0 converts external channel 12 (expected ADC0_SE12 on PTC14)
+ * with hardware compare enabled, so only a result greater than Vref/2
+ * raises the ADC interrupt. The ADC interrupt wakes the core from STOP1;
+ * the ISR saves the result and the main loop prints a bar graph.
  *
- * ADC0 and LPIT0 are both clocked from SIRC, the only S32K1 oscillator that
- * can stay alive in STOP1; SIRCSTEN and SIRCLPEN are set for that reason.
+ * LPIT0 no longer raises an interrupt: its channel 0 is only the TRGMUX
+ * trigger source (MIER = 0). ADC0 and LPIT0 are both clocked from SIRC,
+ * the only S32K1 oscillator that can stay alive in STOP1; SIRCSTEN and
+ * SIRCLPEN are set for that reason.
  *
  * The MCUX ADC12 driver (CONFIG_ADC_MCUX_ADC12) cannot be used on S32K1:
  * fsl_adc12.c expects ADC_Type.CV1/CV2 while the S32K1 RTD header declares
@@ -33,8 +36,25 @@
 #define ADC_VREF_MV DT_PROP(ADC_NODE, vref_mv)
 #define ADC_SAMPLE_TIME DT_PROP(ADC_NODE, sample_time)
 
+#define ADC_IRQ DT_IRQN(ADC_NODE)
 #define ADC_RESOLUTION_BITS 12U
 #define ADC_MAX_VALUE ((1U << ADC_RESOLUTION_BITS) - 1U)
+#define ADC_COMPARE_VALUE 2048U
+
+/*
+ * TRGMUX target encoding on S32K1: a target is split into a register
+ * index (target / 4) and a 6-bit SEL field (target % 4, 8 bits apart).
+ * LPIT channel 0 is source 17; ADC0 ADHWT TLA0 is target 12, i.e.
+ * TRGMUXn[3].SEL0.
+ */
+#define TRGMUX_LPIT_CH0 17U
+#define TRGMUX_ADC0_ADHWT_TLA0 12U
+#define TRGMUX_SEL_MASK 0x3FU
+#define TRGMUX_REG_IDX (TRGMUX_ADC0_ADHWT_TLA0 / 4U)
+#define TRGMUX_SEL_SHIFT ((TRGMUX_ADC0_ADHWT_TLA0 % 4U) * 8U)
+
+/* SIM_ADCOPT trigger/pretrigger select: 1 = TRGMUX. */
+#define ADC_SIM_SEL_TRGMUX 1U
 
 /*
  * S32K1 PCC PCS encoding (Clock_Ip_au8SelectorEntryPcsHardwareValue):
@@ -62,7 +82,6 @@
 
 #define LPIT_NODE DT_NODELABEL(lpit0)
 #define LPIT_BASE ((LPIT_Type *)DT_REG_ADDR(LPIT_NODE))
-#define LPIT_IRQ DT_IRQN(LPIT_NODE)
 
 #define LPIT_PCC_INDEX DT_PROP(LPIT_NODE, nxp_pcc_index)
 #define LPIT_PERIOD_US DT_PROP(LPIT_NODE, period_us)
@@ -104,8 +123,8 @@ static const uint8_t lpit_pcs[] = { 1U, 2U, 3U, 6U };
 
 PINCTRL_DT_DEFINE(ADC_NODE);
 
-static volatile uint32_t tick_count;
-static volatile bool sample_due;
+static volatile uint16_t adc_raw;
+static volatile bool adc_event;
 
 static uint32_t lpit_div_field(uint32_t divider)
 {
@@ -209,19 +228,36 @@ static void lpit_start(void)
 	LPIT_BASE->TMR[0].TCTRL = 0U;
 	LPIT_BASE->TMR[0].TVAL = LPIT_TICKS;
 	LPIT_BASE->MSR = LPIT_MSR_TIF0_MASK;
-	LPIT_BASE->MIER = LPIT_MIER_TIE0_MASK;
+	/* LPIT is only the TRGMUX trigger source; the ADC IRQ wakes the core. */
+	LPIT_BASE->MIER = 0U;
 	LPIT_BASE->TMR[0].TCTRL = LPIT_TMR_TCTRL_T_EN_MASK;
 }
 
-static void lpit_isr(const void *arg)
+static int trgmux_route(void)
+{
+	uint32_t sel = TRGMUX_LPIT_CH0 << TRGMUX_SEL_SHIFT;
+	uint32_t reg = IP_TRGMUX->TRGMUXn[TRGMUX_REG_IDX];
+
+	reg &= ~(TRGMUX_SEL_MASK << TRGMUX_SEL_SHIFT);
+	reg |= sel;
+	IP_TRGMUX->TRGMUXn[TRGMUX_REG_IDX] = reg;
+	__DSB();
+
+	if ((IP_TRGMUX->TRGMUXn[TRGMUX_REG_IDX] &
+	     (TRGMUX_SEL_MASK << TRGMUX_SEL_SHIFT)) != sel) {
+		return -EIO;
+	}
+
+	return 0;
+}
+
+static void adc_isr(const void *arg)
 {
 	ARG_UNUSED(arg);
 
-	if ((LPIT_BASE->MSR & LPIT_MSR_TIF0_MASK) != 0U) {
-		LPIT_BASE->MSR = LPIT_MSR_TIF0_MASK;
-		tick_count++;
-		sample_due = true;
-	}
+	/* Reading R[0] clears COCO. The compare gate filtered the interrupt. */
+	adc_raw = (uint16_t)(ADC_BASE->R[0] & ADC_R_D_MASK);
+	adc_event = true;
 }
 
 static void enter_stop1(void)
@@ -355,6 +391,7 @@ static int adc_calibrate(void)
 static int adc_init(void)
 {
 	ADC_Type *adc = ADC_BASE;
+	uint32_t reg;
 	int ret;
 
 	/* Software trigger, VREFH/VREFL, no compare, no DMA, no interrupt. */
@@ -381,24 +418,26 @@ static int adc_init(void)
 	/* Calibration touches R/COCO; start conversions from a clean state. */
 	(void)adc->R[0];
 
-	return 0;
-}
+	/*
+	 * The ADC trigger mux lives in SIM, not in TRGMUX: select TRGMUX as
+	 * both the trigger and the pretrigger source before arming channel 0.
+	 */
+	reg = IP_SIM->ADCOPT &
+	      ~(SIM_ADCOPT_ADC0TRGSEL_MASK | SIM_ADCOPT_ADC0PRETRGSEL_MASK);
+	reg |= SIM_ADCOPT_ADC0TRGSEL(ADC_SIM_SEL_TRGMUX) |
+	       SIM_ADCOPT_ADC0PRETRGSEL(ADC_SIM_SEL_TRGMUX);
+	IP_SIM->ADCOPT = reg;
+	__DSB();
 
-static int adc_read_single(uint16_t *raw)
-{
-	ADC_Type *adc = ADC_BASE;
-	int64_t deadline;
-
-	adc->SC1[0] = ADC_SC1_ADCH(ADC_CHANNEL);
-
-	deadline = k_uptime_get() + 10;
-	while ((adc->SC1[0] & ADC_SC1_COCO_MASK) == 0U) {
-		if (k_uptime_get() >= deadline) {
-			return -ETIMEDOUT;
-		}
-	}
-
-	*raw = (uint16_t)(adc->R[0] & ADC_R_D_MASK);
+	/*
+	 * Hardware trigger from TRGMUX. The compare function raises the
+	 * interrupt only when the result is greater than CV[0].
+	 */
+	adc->CV[0] = ADC_CV_CV(ADC_COMPARE_VALUE);
+	adc->SC2 = ADC_SC2_ADTRG_MASK |
+		   ADC_SC2_ACFE_MASK |
+		   ADC_SC2_ACFGT_MASK;
+	adc->SC1[0] = ADC_SC1_AIEN_MASK | ADC_SC1_ADCH(ADC_CHANNEL);
 
 	return 0;
 }
@@ -415,25 +454,25 @@ static void make_bar(uint16_t raw, char *bar)
 	bar[BAR_LENGTH] = '\0';
 }
 
-static void print_sample(uint16_t raw)
+static void print_sample(uint16_t raw, uint32_t sample)
 {
 	char bar[BAR_LENGTH + 1U];
 	uint32_t mv = ((uint32_t)raw * ADC_VREF_MV) / ADC_MAX_VALUE;
 
 	make_bar(raw, bar);
-	printk("tick=%u uptime_awake=%u ms ADC0-CH%02u [%s] Vin=%4u mV Raw=%4u\n",
-	       tick_count, (uint32_t)k_uptime_get(), ADC_CHANNEL, bar, mv,
-	       raw);
+	printk("sample=%u uptime_awake=%u ms ADC0-CH%02u [%s] "
+	       "Vin=%4u mV Raw=%4u\n",
+	       sample, (uint32_t)k_uptime_get(), ADC_CHANNEL, bar, mv, raw);
 }
 
 int main(void)
 {
 	const struct pinctrl_dev_config *pincfg =
 		PINCTRL_DT_DEV_CONFIG_GET(ADC_NODE);
-	uint16_t raw;
+	uint32_t sample_count = 0U;
 	int ret;
 
-	printk("\n*** S32K144 ADC low-power demo (Stage 2) ***\n");
+	printk("\n*** S32K144 ADC low-power demo (Stage 3) ***\n");
 
 	ret = pinctrl_apply_state(pincfg, PINCTRL_STATE_DEFAULT);
 	if (ret < 0) {
@@ -465,6 +504,12 @@ int main(void)
 		return 0;
 	}
 
+	ret = trgmux_route();
+	if (ret < 0) {
+		printk("TRGMUX routing failed (%d)\n", ret);
+		return 0;
+	}
+
 	printk("ADC0: 12-bit, channel %u (expected ADC0_SE12/PTC14), "
 	       "Vref=%u mV, sample time=%u\n",
 	       ADC_CHANNEL, ADC_VREF_MV, ADC_SAMPLE_TIME);
@@ -472,9 +517,12 @@ int main(void)
 	       (uint32_t)IP_SCG->SIRCCSR, (uint32_t)IP_SCG->SIRCDIV,
 	       (uint32_t)IP_PCC->PCCn[PCC_ADC0_INDEX],
 	       (uint32_t)IP_PCC->PCCn[LPIT_PCC_INDEX]);
-	printk("ADC CFG1=%08x CFG2=%08x SC2=%08x SC3=%08x\n",
+	printk("ADC CFG1=%08x CFG2=%08x SC2=%08x SC3=%08x CV[0]=%08x\n",
 	       (uint32_t)ADC_BASE->CFG1, (uint32_t)ADC_BASE->CFG2,
-	       (uint32_t)ADC_BASE->SC2, (uint32_t)ADC_BASE->SC3);
+	       (uint32_t)ADC_BASE->SC2, (uint32_t)ADC_BASE->SC3,
+	       (uint32_t)ADC_BASE->CV[0]);
+	printk("TRGMUXn[%u]=%08x (LPIT CH0 -> ADC0 ADHWT TLA0)\n",
+	       TRGMUX_REG_IDX, (uint32_t)IP_TRGMUX->TRGMUXn[TRGMUX_REG_IDX]);
 	printk("LPIT0: %u Hz, %u us, %u ticks, %s sleep\n",
 	       (uint32_t)LPIT_INPUT_HZ, (uint32_t)LPIT_PERIOD_US,
 	       (uint32_t)LPIT_TICKS, DT_PROP(LPIT_NODE, nxp_sleep_mode));
@@ -488,22 +536,17 @@ int main(void)
 	printk("LPUART1: PCS=SIRC_DIV2 BAUD=%08x (115942 baud)\n",
 	       (uint32_t)IP_LPUART1->BAUD);
 
-	IRQ_CONNECT(LPIT_IRQ, 0, lpit_isr, NULL, 0);
-	irq_enable(LPIT_IRQ);
+	IRQ_CONNECT(ADC_IRQ, 0, adc_isr, NULL, 0);
+	irq_enable(ADC_IRQ);
 	lpit_start();
 
-	printk("Sampling after each wake; core enters STOP1 between samples\n\n");
+	printk("LPIT triggers ADC0 every 100 ms; ADC IRQ wakes STOP1\n\n");
 
 	for (;;) {
-		if (sample_due) {
-			sample_due = false;
-
-			ret = adc_read_single(&raw);
-			if (ret < 0) {
-				printk("ADC conversion timed out\n");
-			} else {
-				print_sample(raw);
-			}
+		if (adc_event) {
+			adc_event = false;
+			sample_count++;
+			print_sample(adc_raw, sample_count);
 		}
 
 		if (LPIT_SLEEP == LPIT_SLEEP_STOP1) {
