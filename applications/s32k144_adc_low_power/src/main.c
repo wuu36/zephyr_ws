@@ -14,6 +14,11 @@
  * the only S32K1 oscillator that can stay alive in STOP1; SIRCSTEN and
  * SIRCLPEN are set for that reason.
  *
+ * Stage 4: after the ADC auto-calibration, Vref is measured with the
+ * internal bandgap channel (falling back to VREFSH/VREFSL when the bandgap
+ * saturates). The measured value replaces the devicetree Vref in the Vin
+ * calculation; the hardware trigger and compare are configured afterwards.
+ *
  * The MCUX ADC12 driver (CONFIG_ADC_MCUX_ADC12) cannot be used on S32K1:
  * fsl_adc12.c expects ADC_Type.CV1/CV2 while the S32K1 RTD header declares
  * CV[2]. The ADC is therefore driven through its registers, following the
@@ -40,6 +45,14 @@
 #define ADC_RESOLUTION_BITS 12U
 #define ADC_MAX_VALUE ((1U << ADC_RESOLUTION_BITS) - 1U)
 #define ADC_COMPARE_VALUE 2048U
+
+/* Internal channel codes from the S32K1 RTD adc_driver.h. */
+#define ADC_CHANNEL_BANDGAP 27U
+#define ADC_CHANNEL_VREFSH 29U
+#define ADC_CHANNEL_VREFSL 30U
+#define ADC_VBG_MV 1000U
+#define ADC_VREF_MIN_MV 2500U
+#define ADC_VREF_MAX_MV 3600U
 
 /*
  * TRGMUX target encoding on S32K1: a target is split into a register
@@ -125,6 +138,9 @@ PINCTRL_DT_DEFINE(ADC_NODE);
 
 static volatile uint16_t adc_raw;
 static volatile bool adc_event;
+
+/* DT value until the bandgap measurement replaces it. */
+static uint32_t vref_mv = ADC_VREF_MV;
 
 static uint32_t lpit_div_field(uint32_t divider)
 {
@@ -388,6 +404,66 @@ static int adc_calibrate(void)
 	return 0;
 }
 
+static int adc_read_channel(uint8_t channel, uint16_t *raw)
+{
+	ADC_Type *adc = ADC_BASE;
+	int64_t deadline;
+
+	adc->SC1[0] = ADC_SC1_ADCH(channel);
+
+	deadline = k_uptime_get() + 10;
+	while ((adc->SC1[0] & ADC_SC1_COCO_MASK) == 0U) {
+		if (k_uptime_get() >= deadline) {
+			return -ETIMEDOUT;
+		}
+	}
+
+	*raw = (uint16_t)(adc->R[0] & ADC_R_D_MASK);
+
+	return 0;
+}
+
+static uint32_t adc_measure_vref(void)
+{
+	ADC_Type *adc = ADC_BASE;
+	uint16_t bg_raw = 0U;
+	uint16_t sh_raw = 0U;
+	uint16_t sl_raw = 0U;
+	uint32_t vref = ADC_VREF_MV;
+	bool valid = false;
+
+	/*
+	 * Software trigger, VREFH/VREFL reference, no compare, no interrupt.
+	 * The ADC is not reset: that would discard the calibration above.
+	 */
+	adc->SC2 = 0U;
+
+	/* Raw values are read for the banner; SH/SL are only used if BG saturates. */
+	(void)adc_read_channel(ADC_CHANNEL_BANDGAP, &bg_raw);
+	(void)adc_read_channel(ADC_CHANNEL_VREFSH, &sh_raw);
+	(void)adc_read_channel(ADC_CHANNEL_VREFSL, &sl_raw);
+
+	if ((bg_raw > 0U) && (bg_raw < ADC_MAX_VALUE)) {
+		vref = (ADC_MAX_VALUE * ADC_VBG_MV) / bg_raw;
+		valid = (vref >= ADC_VREF_MIN_MV) && (vref <= ADC_VREF_MAX_MV);
+	} else if ((sh_raw > 0U) && (sl_raw > 0U)) {
+		uint32_t vref_h = (ADC_MAX_VALUE * ADC_VBG_MV) / sh_raw;
+		uint32_t vref_l = (ADC_MAX_VALUE * ADC_VBG_MV) / sl_raw;
+
+		if (vref_h > vref_l) {
+			vref = vref_h - vref_l;
+			valid = (vref >= ADC_VREF_MIN_MV) &&
+				(vref <= ADC_VREF_MAX_MV);
+		}
+	}
+
+	printk("Vref raw: BG=%u SH=%u SL=%u -> Vref=%u mV (DT=%u)%s\n",
+	       bg_raw, sh_raw, sl_raw, valid ? vref : ADC_VREF_MV,
+	       ADC_VREF_MV, valid ? "" : " [fallback]");
+
+	return valid ? vref : ADC_VREF_MV;
+}
+
 static int adc_init(void)
 {
 	ADC_Type *adc = ADC_BASE;
@@ -421,6 +497,9 @@ static int adc_init(void)
 
 	/* Calibration touches R/COCO; start conversions from a clean state. */
 	(void)adc->R[0];
+
+	/* Measure Vref before switching to the hardware trigger path. */
+	vref_mv = adc_measure_vref();
 
 	/*
 	 * The ADC trigger mux lives in SIM, not in TRGMUX: select TRGMUX as
@@ -461,7 +540,7 @@ static void make_bar(uint16_t raw, char *bar)
 static void print_sample(uint16_t raw, uint32_t sample)
 {
 	char bar[BAR_LENGTH + 1U];
-	uint32_t mv = ((uint32_t)raw * ADC_VREF_MV) / ADC_MAX_VALUE;
+	uint32_t mv = ((uint32_t)raw * vref_mv) / ADC_MAX_VALUE;
 
 	make_bar(raw, bar);
 	printk("sample=%u uptime_awake=%u ms ADC0-CH%02u [%s] "
@@ -476,7 +555,7 @@ int main(void)
 	uint32_t sample_count = 0U;
 	int ret;
 
-	printk("\n*** S32K144 ADC low-power demo (Stage 3) ***\n");
+	printk("\n*** S32K144 ADC low-power demo (Stage 4) ***\n");
 
 	ret = pinctrl_apply_state(pincfg, PINCTRL_STATE_DEFAULT);
 	if (ret < 0) {
@@ -516,7 +595,7 @@ int main(void)
 
 	printk("ADC0: 12-bit, channel %u (expected ADC0_SE12/PTC14), "
 	       "Vref=%u mV, sample time=%u\n",
-	       ADC_CHANNEL, ADC_VREF_MV, ADC_SAMPLE_TIME);
+	       ADC_CHANNEL, vref_mv, ADC_SAMPLE_TIME);
 	printk("SCG SIRCCSR=%08x SIRCDIV=%08x PCC[ADC0]=%08x PCC[LPIT]=%08x\n",
 	       (uint32_t)IP_SCG->SIRCCSR, (uint32_t)IP_SCG->SIRCDIV,
 	       (uint32_t)IP_PCC->PCCn[PCC_ADC0_INDEX],
