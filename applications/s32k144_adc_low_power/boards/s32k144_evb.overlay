@@ -33,3 +33,22 @@
 	pinctrl-0 = <&adc0_default>;
 	pinctrl-names = "default";
 };
+
+/*
+ * LPIT0 channel 0 as the 100 ms wake-up source. SIRC is the only S32K1
+ * oscillator that can be kept alive in STOP1, so SIRCSTEN/SIRCLPEN are set
+ * and the timer runs from SIRCDIV2, exactly like hello_clocks.
+ */
+&lpit0 {
+	status = "okay";
+
+	nxp,clock-source = "sirc";
+	nxp,clock-divider = <1>;
+	nxp,source-frequency = <8000000>;
+	nxp,keep-clock-in-stop;
+	nxp,sleep-mode = "stop1";
+
+	period-us = <100000>;
+
+	enable-run-in-doze;
+};
