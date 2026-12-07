@@ -5,14 +5,16 @@ description: |
   NXP S32K1 Low Power Periodic Interrupt Timer (LPIT) used as a periodic
   wake-up source.
 
-  The S32K1 LPIT uses the TMR[] register layout, which is not compatible
-  with the CHANNEL[] layout expected by Zephyr's counter_mcux_lpit driver.
-  This binding therefore describes the hardware resources and the low-power
-  clock configuration, while the application drives the timer directly.
+  This binding extends the generic nxp,lpit binding with the S32K1 clock
+  source and low-power properties. The node also lists "nxp,lpit" so the
+  Zephyr counter_mcux_lpit driver binds to it; the S32K1 TMR[] register
+  layout is handled by the compatibility patches under patches/. The extra
+  properties describe the LPIT functional clock that clock_control cannot
+  select yet (the S32K1 clock driver has no set_source/set_rate).
 
 compatible: "nxp,s32k1-lpit"
 
-include: base.yaml
+include: [base.yaml, "nxp,lpit.yaml"]
 
 properties:
   reg:

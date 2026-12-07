@@ -62,10 +62,13 @@ cd applications\<应用名>
 .\build.ps1 -Flash
 ```
 
-HAL 补丁在 `west update` 覆盖 `deps/modules/hal/nxp` 后需要重新应用：
+`west update` 覆盖 `deps/` 后需要重新应用 `patches/` 中的补丁。补丁清单、
+作用对象和详细说明见 [`patches/README.md`](patches/README.md)：
 
 ```powershell
 git -C deps\modules\hal\nxp apply patches\hal_nxp-s32k1-ftm45-clock-slot-fix.patch
+git -C deps\modules\hal\nxp apply patches\hal_nxp-s32k1-lpit-trgmux-layout.patch
+git -C deps\zephyr apply patches\zephyr-s32k1-lpit-trgmux-compat.patch
 ```
 
 ## 许可证

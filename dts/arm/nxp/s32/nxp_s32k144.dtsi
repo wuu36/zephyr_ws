@@ -32,12 +32,28 @@
 		};
 
 		lpit0: lpit@40037000 {
-			compatible = "nxp,s32k1-lpit";
+			compatible = "nxp,s32k1-lpit", "nxp,lpit";
 			reg = <0x40037000 0x1000>;
 			interrupts = <48 0>;
 			clocks = <&clock NXP_S32_LPIT0_CLK>;
 			nxp,pcc-index = <55>;
 			nxp,source-frequency = <8000000>;
+			max-load-value = <0xFFFFFFFF>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+
+			lpit0_ch0: channel@0 {
+				compatible = "nxp,lpit-channel";
+				reg = <0>;
+			};
+		};
+
+		trgmux0: trgmux@40063000 {
+			compatible = "nxp,trgmux";
+			reg = <0x40063000 0x1000>;
+			#mux-control-cells = <2>;
+			#mux-state-cells = <3>;
 			status = "disabled";
 		};
 	};

@@ -7,20 +7,25 @@
  * interrupt while the CPU is in STOP1 (or WAIT). SIRC is the only S32K1
  * oscillator that can be kept alive in STOP/VLP mode.
  *
- * The hardware configuration (PCC slot, clock source and divider, period
- * and sleep mode) comes from devicetree:
+ * The timer is driven through Zephyr's counter API. The hardware
+ * configuration (PCC slot, clock source and divider, period and sleep
+ * mode) comes from devicetree:
  *
  *   dts/bindings/timer/nxp,s32k1-lpit.yaml
  *   dts/arm/nxp/s32/nxp_s32k144.dtsi
  *   boards/s32k144_evb.overlay
+ *
+ * Clock source selection and STOP1 entry are still programmed directly:
+ * the S32K1 clock_control driver has no set_source/set_rate, and S32K1 PM
+ * support is Phase 4 of docs/zephyr-port-lessons-learned.md.
  */
 
 #include <inttypes.h>
 
 #include <zephyr/kernel.h>
-#include <zephyr/irq.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/clock_control.h>
+#include <zephyr/drivers/counter.h>
 #include <zephyr/dt-bindings/clock/nxp_s32k146_clock.h>
 #include <zephyr/sys/util.h>
 
@@ -28,17 +33,14 @@
 
 #define LED_NODE DT_ALIAS(led2)
 
-#define LPIT_NODE DT_NODELABEL(lpit0)
-#define LPIT_BASE ((LPIT_Type *)DT_REG_ADDR(LPIT_NODE))
-#define LPIT_IRQ  DT_IRQN(LPIT_NODE)
+#define LPIT_NODE         DT_NODELABEL(lpit0)
+#define LPIT_CHANNEL_NODE DT_NODELABEL(lpit0_ch0)
 
 #define LPIT_PCC_INDEX  DT_PROP(LPIT_NODE, nxp_pcc_index)
 #define LPIT_PERIOD_US  DT_PROP(LPIT_NODE, period_us)
 #define LPIT_SOURCE_HZ  DT_PROP(LPIT_NODE, nxp_source_frequency)
 #define LPIT_DIVIDER    DT_PROP(LPIT_NODE, nxp_clock_divider)
 #define LPIT_KEEP_STOP  DT_PROP(LPIT_NODE, nxp_keep_clock_in_stop)
-#define LPIT_RUN_DOZE   DT_PROP(LPIT_NODE, enable_run_in_doze)
-#define LPIT_RUN_DEBUG  DT_PROP(LPIT_NODE, enable_run_in_debug)
 
 enum lpit_clock_source {
 	LPIT_CLK_SOSC,
@@ -73,6 +75,7 @@ static const uint8_t lpit_pcs[] = { 1U, 2U, 3U, 6U };
 #define SCG_DIV2_SHIFT 8U
 
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(LED_NODE, gpios);
+static const struct device *const lpit = DEVICE_DT_GET(LPIT_CHANNEL_NODE);
 static volatile uint32_t tick_count;
 
 static void dump_clock_state(const char *tag)
@@ -178,29 +181,13 @@ static int lpit_setup_clock(void)
 	return 0;
 }
 
-static void lpit_start(void)
+static void lpit_top_callback(const struct device *dev, void *user_data)
 {
-	/* MCR must be programmed before the channel registers are accessed. */
-	LPIT_BASE->MCR = LPIT_MCR_M_CEN_MASK |
-			 (LPIT_RUN_DOZE ? LPIT_MCR_DOZE_EN_MASK : 0U) |
-			 (LPIT_RUN_DEBUG ? LPIT_MCR_DBG_EN_MASK : 0U);
+	ARG_UNUSED(dev);
+	ARG_UNUSED(user_data);
 
-	LPIT_BASE->TMR[0].TCTRL = 0U;
-	LPIT_BASE->TMR[0].TVAL = LPIT_TICKS;
-	LPIT_BASE->MSR = LPIT_MSR_TIF0_MASK;
-	LPIT_BASE->MIER = LPIT_MIER_TIE0_MASK;
-	LPIT_BASE->TMR[0].TCTRL = LPIT_TMR_TCTRL_T_EN_MASK;
-}
-
-static void lpit_isr(const void *arg)
-{
-	ARG_UNUSED(arg);
-
-	if ((LPIT_BASE->MSR & LPIT_MSR_TIF0_MASK) != 0U) {
-		LPIT_BASE->MSR = LPIT_MSR_TIF0_MASK;
-		tick_count++;
-		gpio_pin_toggle_dt(&led);
-	}
+	tick_count++;
+	gpio_pin_toggle_dt(&led);
 }
 
 static void enter_stop1(void)
@@ -218,6 +205,12 @@ static void enter_stop1(void)
 
 int main(void)
 {
+	struct counter_top_cfg cfg = {
+		.callback = lpit_top_callback,
+		.user_data = NULL,
+		.flags = 0,
+	};
+	uint32_t lpit_hz;
 	int ret;
 
 	if (!gpio_is_ready_dt(&led)) {
@@ -227,6 +220,11 @@ int main(void)
 	ret = gpio_pin_configure_dt(&led, GPIO_OUTPUT_INACTIVE);
 	if (ret < 0) {
 		return ret;
+	}
+
+	if (!device_is_ready(lpit)) {
+		printk("LPIT counter device is not ready\n");
+		return -ENODEV;
 	}
 
 	dump_clock_state("[before]");
@@ -239,12 +237,28 @@ int main(void)
 
 	dump_clock_state("[after] ");
 
-	IRQ_CONNECT(LPIT_IRQ, 0, lpit_isr, NULL, 0);
-	irq_enable(LPIT_IRQ);
-	lpit_start();
+	lpit_hz = counter_get_frequency(lpit);
+	if (lpit_hz == 0U) {
+		printk("LPIT counter reports a zero clock rate\n");
+		return -EIO;
+	}
+
+	cfg.ticks = (uint32_t)(((uint64_t)lpit_hz * LPIT_PERIOD_US) / 1000000U);
+
+	ret = counter_set_top_value(lpit, &cfg);
+	if (ret < 0) {
+		printk("LPIT set top value failed (%d)\n", ret);
+		return ret;
+	}
+
+	ret = counter_start(lpit);
+	if (ret < 0) {
+		printk("LPIT start failed (%d)\n", ret);
+		return ret;
+	}
 
 	printk("LPIT0: %" PRIu32 " Hz, %" PRIu32 " us, %s sleep\n",
-	       (uint32_t)LPIT_INPUT_HZ, (uint32_t)LPIT_PERIOD_US,
+	       lpit_hz, (uint32_t)LPIT_PERIOD_US,
 	       DT_PROP(LPIT_NODE, nxp_sleep_mode));
 
 	for (;;) {

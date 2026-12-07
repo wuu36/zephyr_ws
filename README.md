@@ -12,7 +12,7 @@ zephyr_ws/
 │   ├── s32k144_blinky/       # S32K144 LED 闪烁示例
 │   │   └── build.ps1
 │   ├── hello_clocks/         # NXP S32DS "HelloClocks" demo 的 Zephyr 移植
-│   │                          #   LPIT 1s 定时，SIRC + STOP1 睡眠
+│   │                          #   LPIT 1s 定时（counter API），SIRC + STOP1 睡眠
 │   │   ├── build.ps1
 │   │   └── boards/s32k144_evb.overlay  # 启用 LPIT0，选择 SIRC/STOP1
 │   ├── s32k144_ewm/          # NXP S32DS "S32K144_Project_EWM" demo 的 Zephyr 移植
@@ -26,7 +26,10 @@ zephyr_ws/
 │   ├── arm/nxp/s32/nxp_s32k144.dtsi   # SoC 节点（含 LPIT0）
 │   └── bindings/timer/nxp,s32k1-lpit.yaml
 ├── patches/
-│   └── hal_nxp-s32k1-ftm45-clock-slot-fix.patch  # HAL 时钟枚举槽位对齐修复
+│   ├── README.md                                  # 补丁说明与应用顺序
+│   ├── hal_nxp-s32k1-ftm45-clock-slot-fix.patch   # HAL 时钟枚举槽位对齐修复
+│   ├── hal_nxp-s32k1-lpit-trgmux-layout.patch     # LPIT/TRGMUX 寄存器布局兼容
+│   └── zephyr-s32k1-lpit-trgmux-compat.patch      # counter/mux 驱动兼容
 ├── deps/                     # west 拉取的依赖（Zephyr、HAL 等，通常不直接提交）
 └── manifest/                 # west manifest
 ```
@@ -37,7 +40,7 @@ zephyr_ws/
 - Zephyr SDK（脚本会尝试自动探测常见位置，也可通过 `-ZephyrSdkDir` 指定）。
 - west 工作区已初始化并更新依赖（`west update`）。
 
-> 说明：`deps/`、`.west/` 等目录通常由 west 管理，不建议手动大量修改其中内容。本仓库唯一需要修改 `deps/` 的地方是下面的 HAL 频率表修复补丁。
+> 说明：`deps/`、`.west/` 等目录通常由 west 管理，不建议手动大量修改其中内容。本仓库通过 `patches/` 修改 `deps/`，清单与应用顺序见 [`patches/README.md`](patches/README.md)。
 
 ## 构建与烧录（推荐方式）
 
@@ -138,14 +141,31 @@ west flash -d ..\..\build\<应用名>
 
 ### 何时需要打补丁
 
-如果执行过 `west update` 导致 `deps/modules/hal/nxp` 被覆盖，请重新打补丁：
+如果执行过 `west update` 导致 `deps/` 被覆盖，请重新打补丁：
 
 ```powershell
 # 在仓库根目录执行
 git -C deps\modules\hal\nxp apply patches\hal_nxp-s32k1-ftm45-clock-slot-fix.patch
+git -C deps\modules\hal\nxp apply patches\hal_nxp-s32k1-lpit-trgmux-layout.patch
+git -C deps\zephyr apply patches\zephyr-s32k1-lpit-trgmux-compat.patch
 ```
 
 打补丁后重新编译并烧录。
+
+### S32K1 LPIT / TRGMUX 兼容补丁
+
+`hello_clocks` 通过 Zephyr `counter_mcux_lpit` 驱动使用 LPIT0。S32K1 RTD
+头用 `TMR[]`/`TRGMUXn[]`，而 MCUX 驱动用 `CHANNEL[]`/`TRGCFG[]`，两者不
+兼容。`patches/` 提供两个补丁：
+
+- `hal_nxp-s32k1-lpit-trgmux-layout.patch`：HAL 层寄存器布局兼容；
+- `zephyr-s32k1-lpit-trgmux-compat.patch`：Zephyr counter/mux 驱动兼容。
+
+`hello_clocks` 的构建需要同时应用这两个补丁和上面的时钟槽位补丁。详细
+说明和应用顺序见 [`patches/README.md`](patches/README.md)。
+
+TRGMUX 节点 `trgmux0` 已在 SoC dtsi 中声明（默认 `disabled`），供后续
+ADC 触发迁移使用；`s32k144_adc_low_power` 的应用改造留待 Phase 3。
 
 ## 串口说明（S32K144 EVB）
 

@@ -16,24 +16,35 @@ What this port does differently:
 * The LPIT0 node is declared in ``dts/arm/nxp/s32/nxp_s32k144.dtsi`` and
   described by ``dts/bindings/timer/nxp,s32k1-lpit.yaml``. The board overlay
   (``boards/s32k144_evb.overlay``) enables it and selects the SIRC/STOP1
-  configuration. The application drives LPIT0 directly with the S32K1 register
-  layout (``TMR[]``/``MIER``) because Zephyr's ``counter_mcux_lpit`` driver uses
-  a newer incompatible layout (``CHANNEL[]``).
+  configuration. The node is compatible with both ``nxp,s32k1-lpit`` and
+  ``nxp,lpit``, so Zephyr's ``counter_mcux_lpit`` driver binds to its
+  ``channel@0`` child. The application configures and starts the timer with
+  ``counter_set_top_value()`` and ``counter_start()`` and does not touch LPIT
+  registers. The S32K1 ``TMR[]`` layout is handled by the compatibility
+  patches under ``patches/``; see ``patches/README.md``.
 * The LPIT0 functional clock is switched at runtime from SPLLDIV2 to
   **SIRCDIV2** by writing ``PCC[LPIT].PCS = 2``. SIRC is the only oscillator on
   this SoC that can be kept alive in STOP/VLP mode, which is exactly what the
-  official ``adc_low_power_s32k144`` demo uses (``CLK_SRC_SIRC_DIV2``).
+  official ``adc_low_power_s32k144`` demo uses (``CLK_SRC_SIRC_DIV2``). This
+  is still a direct PCC/SCG write: the S32K1 ``clock_control`` driver has no
+  ``set_source``/``set_rate`` yet (see section 6 of
+  ``docs/zephyr-port-lessons-learned.md``).
 * ``SCG_SIRCCSR.SIRCSTEN`` and ``SIRCLPEN`` are set so SIRC (and therefore
   LPIT0) keeps running in STOP1 / VLP modes. Zephyr's HAL clock configuration
   leaves ``SIRCSTEN`` cleared.
-* ``TVAL`` is derived from devicetree (``nxp,source-frequency`` divided by
-  ``nxp,clock-divider`` and multiplied by ``period-us``), so the 1-second
-  period follows the DT configuration. The old ``freq *= 2`` workaround for the
-  LPIT0 rate is gone.
+* The top value is derived at runtime from ``counter_get_frequency()``
+  multiplied by the ``period-us`` DT property, so the 1-second period follows
+  the configured LPIT clock. ``nxp,source-frequency`` and
+  ``nxp,clock-divider`` remain the inputs for the clock setup and for a
+  compile-time sanity check. The old ``freq *= 2`` workaround for the LPIT0
+  rate is gone.
 * ``main()`` sleeps instead of busy-waiting. The sleep mode is selected with
   the ``nxp,sleep-mode`` DT property (``"stop1"`` by default, or ``"wait"`` for
-  plain WFI/WAIT). STOP1 was verified on hardware: the LPIT interrupt wakes the
-  core every second and toggles the blue LED; no busy-wait is needed.
+  plain WFI/WAIT). The previous direct-register implementation was verified on
+  hardware: the LPIT interrupt wakes the core every second and toggles the blue
+  LED. The counter-API version in this branch has **not** been verified on
+  hardware; its expected behavior is the same. STOP1 entry is still direct
+  until S32K1 PM support lands (Phase 4).
 * Requires the HAL clock-slot alignment fix in ``patches/`` (see below).
   Without it ``clock_control_get_rate()`` returns a 2x wrong LPUART1 clock and
   the console runs at 57600 baud instead of 115200.
@@ -48,8 +59,9 @@ Four S32K1 details that matter (learned the hard way):
    The HAL programming table (``Clock_Ip_au8DividerValueHardwareValue``) is
    already correct; do not "fix" it to ``log2(divider)``.
 3. **LPIT channel registers are only accessible after ``MCR.M_CEN`` is set.**
-   Program ``MCR`` before touching ``TCTRL``/``TVAL``, otherwise the access
-   faults.
+   The counter driver's ``LPIT_Init()`` programs ``MCR`` before it touches
+   ``TCTRL``/``TVAL``. Keep that ordering in any driver change; a channel
+   access before ``M_CEN`` faults.
 4. **All HAL clock tables must stay aligned with the clock enum.**
    The S32K144 clock configuration left numeric gaps for absent clocks
    (``FTM4/5_EXT`` and ``FTM4/5``) by commenting the macros out, while the
