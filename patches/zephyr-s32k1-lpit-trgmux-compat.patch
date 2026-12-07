@@ -1,0 +1,42 @@
+diff --git a/drivers/counter/counter_mcux_lpit.c b/drivers/counter/counter_mcux_lpit.c
+index 7b959da85fd..75edc55b22e 100644
+--- a/drivers/counter/counter_mcux_lpit.c
++++ b/drivers/counter/counter_mcux_lpit.c
+@@ -56,7 +56,7 @@ static uint32_t mcux_lpit_get_top_value(const struct device *dev)
+ 	 * TVAL so for reporting purposes we need to add it back in
+ 	 * here to by consistent.
+ 	 */
+-	return (config->base->CHANNEL[channel_id].TVAL + 1U);
++	return (LPIT_CHANNEL(config->base, channel_id).TVAL + 1U);
+ }
+ 
+ static int mcux_lpit_start(const struct device *dev)
+@@ -104,7 +104,7 @@ static int mcux_lpit_set_top_value(const struct device *dev, const struct counte
+ 	data->top_callback = cfg->callback;
+ 	data->top_user_data = cfg->user_data;
+ 
+-	if ((config->base->CHANNEL[channel_id].TCTRL & LPIT_TCTRL_T_EN_MASK) != 0) {
++	if ((LPIT_CHANNEL(config->base, channel_id).TCTRL & LPIT_TCTRL_T_EN_MASK) != 0) {
+ 		/* Timer already enabled, check flags before resetting */
+ 		if ((cfg->flags & COUNTER_TOP_CFG_DONT_RESET) != 0) {
+ 			return -ENOTSUP;
+diff --git a/drivers/mux/mux_nxp_trgmux.c b/drivers/mux/mux_nxp_trgmux.c
+index 9f89140b592..672a5e98a30 100644
+--- a/drivers/mux/mux_nxp_trgmux.c
++++ b/drivers/mux/mux_nxp_trgmux.c
+@@ -62,11 +62,11 @@ static int mux_nxp_trgmux_get_state(const struct device *dev,
+ 
+ 	/* control->len is fixed at 2 by the nxp,trgmux binding.
+ 	 * cells[1] is the trigger-input slot, i.e. the bit shift of the SELn
+-	 * field inside TRGCFG[device]; SEL0_MASK gives the field width
+-	 * (all SELn fields share the same width).
++	 * field inside the per-device register. The HAL helper hides the
++	 * TRGCFG[] (other SoCs) vs TRGMUXn[] (S32K1) register array naming.
+ 	 */
+-	*state = (cfg->base->TRGCFG[control->cells[0]] >> control->cells[1]) &
+-		 TRGMUX_TRGCFG_SEL0_MASK;
++	*state = TRGMUX_GetTriggerSource(cfg->base, control->cells[0],
++					 (trgmux_trigger_input_t)control->cells[1]);
+ 
+ 	return 0;
+ }
