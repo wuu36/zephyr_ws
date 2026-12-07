@@ -18,13 +18,19 @@ Zephyr implementation:
 * Uses the generic ``nxp,ewm`` watchdog driver
   (``drivers/watchdog/wdt_nxp_ewm.c``) through the standard WDT API.
 * ``boards/s32k144_evb.overlay`` adds the EWM node:
-  base ``0x40061000``, IRQ 22, clock cell ``59`` (``EWM0_CLK``),
+  base ``0x40061000``, IRQ 22, ``clocks = <&clock NXP_S32_EWM0_CLK>``,
   ``clk-divider = <127>``.
 * ``&wdog`` is disabled in the overlay because WDOG32 and EWM share IRQ 22.
   ``CONFIG_WDOG_INIT`` (SoC default) still disables the WDOG hardware at boot.
-* The EWM driver does not configure pinmux. The S32K144 pinctrl bindings do
-  not describe ``EWM_OUT_b``, so ``main()`` writes ``PORTA->PCR[2]`` directly
-  to select ALT4.
+* PTA2 is configured through pinctrl. The overlay adds an ``EWM_OUT_b_PTA2``
+  group and attaches it to ``ewm0``; ``main()`` applies it with
+  ``PINCTRL_DT_DEFINE()`` and ``pinctrl_apply_state()``. The application
+  contains no direct PCR or PCC access, and ``prj.conf`` enables
+  ``CONFIG_PINCTRL``.
+* The pinctrl properties on ``ewm0`` require
+  ``patches/zephyr-wdt-nxp-ewm-pinctrl.patch``: the upstream ``nxp,ewm``
+  binding does not include ``pinctrl-device.yaml``. Apply the patch after
+  ``west update`` (see below).
 * Do not add a ``clk-sel`` property on S32K1: this SoC has no EWM ``CLKCTRL``
   register and the driver would fail to compile.
 * Requires the HAL clock-slot alignment fix in
@@ -45,16 +51,24 @@ Important behaviour:
 * EWM cannot be disabled after setup and ``EWM_OUT_b`` cannot be cleared by
   software. A reset is required to recover.
 
+Apply both patches after ``west update`` (from the workspace root)::
+
+    git -C deps\zephyr apply ..\..\patches\zephyr-wdt-nxp-ewm-pinctrl.patch
+    git -C deps\modules\hal\nxp apply ..\..\..\..\patches\hal_nxp-s32k1-ftm45-clock-slot-fix.patch
+
 Build and flash::
 
     .\build.ps1 -Pristine
     .\build.ps1 -Flash
 
-Serial console: COM3 @115200 8N1. Verified on hardware (S32K144 EVB,
-2026-12-05) with the clock-slot fix firmware. Expected output::
+Build result: 0 warning / 0 error (Zephyr 4.5.0, GCC 14.3.0, 2026-12-07).
+
+Serial console: COM3 @115200 8N1. The direct-register firmware was verified
+on hardware (S32K144 EVB, 2026-12-05); the pinctrl revision is **not
+verified on hardware yet**. Expected output::
 
     *** Booting Zephyr OS build v4.5.0 ***
-    EWM enabled: CMPL=15 CMPH=254 CLKPRESCALER=127
+    EWM enabled: window 15..254 ms
     Waiting for EWM_OUT_b on PTA2 (~255 ms)
     EWM_OUT_b asserted (IRQ 22); output stays latched until reset
 

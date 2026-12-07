@@ -14,12 +14,13 @@
  */
 
 #include <zephyr/kernel.h>
+#include <zephyr/drivers/pinctrl.h>
 #include <zephyr/drivers/watchdog.h>
-
-#include "S32K144.h"
 
 #define EWM_NODE DT_NODELABEL(ewm0)
 static const struct device *const ewm = DEVICE_DT_GET(EWM_NODE);
+
+PINCTRL_DT_DEFINE(EWM_NODE);
 
 static volatile bool ewm_asserted;
 
@@ -44,13 +45,15 @@ int main(void)
 	int ret;
 
 	/*
-	 * PTA2 ALT4 = EWM_OUT_b. The watchdog driver does not touch pinmux,
-	 * and the S32K144 pinctrl bindings do not describe this signal, so
-	 * configure the PCR directly.
+	 * PTA2 ALT4 = EWM_OUT_b. The watchdog driver does not configure
+	 * pinmux, so apply the pinctrl state from the board overlay.
 	 */
-	IP_PCC->PCCn[PCC_PORTA_INDEX] |= PCC_PCCn_CGC_MASK;
-	IP_PORTA->PCR[2] = (IP_PORTA->PCR[2] & ~PORT_PCR_MUX_MASK) |
-			   PORT_PCR_MUX(4);
+	ret = pinctrl_apply_state(PINCTRL_DT_DEV_CONFIG_GET(EWM_NODE),
+				  PINCTRL_STATE_DEFAULT);
+	if (ret < 0) {
+		printk("EWM pin control failed (%d)\n", ret);
+		return 0;
+	}
 
 	if (!device_is_ready(ewm)) {
 		printk("EWM device not ready\n");
@@ -70,8 +73,8 @@ int main(void)
 		return 0;
 	}
 
-	printk("EWM enabled: CMPL=%u CMPH=%u CLKPRESCALER=%u\n",
-	       IP_EWM->CMPL, IP_EWM->CMPH, IP_EWM->CLKPRESCALER);
+	printk("EWM enabled: window %u..%u ms\n",
+	       cfg.window.min, cfg.window.max);
 	printk("Waiting for EWM_OUT_b on PTA2 (~255 ms)\n");
 
 	while (!ewm_asserted) {
