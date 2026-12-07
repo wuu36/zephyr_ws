@@ -9,13 +9,32 @@
  * the generic nxp,ewm driver only touches CLKCTRL when clk-sel is present.
  */
 
+#include <nxp/s32/pinctrl/S32K144_LQFP100-pinctrl.h>
+
+&pinctrl {
+	ewm_out_default: ewm_out_default {
+		group0 {
+			pinmux = <EWM_OUT_b_PTA2>;
+			drive-strength = "low";
+		};
+	};
+};
+
+/*
+ * pinctrl-0/pinctrl-names require the local patch
+ * patches/zephyr-wdt-nxp-ewm-pinctrl.patch, which makes the upstream
+ * nxp,ewm binding include pinctrl-device.yaml. Apply it after every
+ * west update, as described in README.rst.
+ */
 &{/soc} {
 	ewm0: ewm@40061000 {
 		compatible = "nxp,ewm";
 		reg = <0x40061000 0x1000>;
 		interrupts = <22 0>;
-		clocks = <&clock 59>;
+		clocks = <&clock NXP_S32_EWM0_CLK>;
 		clk-divider = <127>;
+		pinctrl-0 = <&ewm_out_default>;
+		pinctrl-names = "default";
 		status = "okay";
 	};
 };
