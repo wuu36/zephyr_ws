@@ -4,10 +4,12 @@
  *
  * LPIT0 as a sleep-safe periodic wake-up source.
  *
- * SIRC is the only S32K1 oscillator that can be kept alive in STOP/VLP
- * mode, so the LPIT is clocked from SIRCDIV2 and SIRCSTEN/SIRCLPEN are set.
- * The SoC node itself is declared in dts/arm/nxp/s32/nxp_s32k144.dtsi; this
- * overlay only enables it and selects the low-power configuration.
+ * The node is consumed by Zephyr's counter_mcux_lpit driver through its
+ * "nxp,lpit" compatible (declared in the SoC dtsi). SIRC is the only S32K1
+ * oscillator that can be kept alive in STOP/VLP mode, so the LPIT is
+ * clocked from SIRCDIV2 and SIRCSTEN/SIRCLPEN are set. The SoC node itself
+ * is declared in dts/arm/nxp/s32/nxp_s32k144.dtsi; this overlay only
+ * enables it and selects the low-power configuration.
  */
 
 &lpit0 {
